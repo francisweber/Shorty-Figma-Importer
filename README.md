@@ -47,9 +47,8 @@ the owned example inputs; do not run it over customized project data.
 Shorty Core is a separate installation. For validation, SCSS compilation and
 HTML builds, follow the
 [Core Quick Start](https://github.com/francisweber/Shorty-2.0-public#quick-start-shorty-200)
-and set `SHORTY_CORE_COMMIT` to `cd7af283b73963103128e2fa0f9c80b6de30b0c1`. This is the intended
-Core pin for this importer release. The Git install commands become available
-once the respective candidates are pushed to their public repositories.
+and set `SHORTY_CORE_COMMIT` to `02770d9b899e569da9b0ddb4594f2a64c473e69c`.
+This is the Core pin for this importer release.
 
 The importer generates a source bundle. To build the synthetic example, use a
 disposable initialized Core project, add the verified bundle's `payload/`
