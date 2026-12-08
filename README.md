@@ -13,8 +13,8 @@ needed to build/install the package; no Figma account or Core access is needed
 for the synthetic example. Clone the public source and install it in a virtual environment:
 
 ```sh
-git clone https://github.com/francisweber/shorty-figma-importer-public.git
-cd shorty-figma-importer-public
+git clone https://github.com/francisweber/Shorty-Figma-Importer.git
+cd Shorty-Figma-Importer
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install .
@@ -46,8 +46,8 @@ the owned example inputs; do not run it over customized project data.
 
 Shorty Core is a separate installation. For validation, SCSS compilation and
 HTML builds, follow the
-[Core Quick Start](https://github.com/francisweber/Shorty-2.0-public#quick-start-shorty-200)
-and set `SHORTY_CORE_COMMIT` to `02770d9b899e569da9b0ddb4594f2a64c473e69c`.
+[Core Quick Start](https://github.com/francisweber/Shorty-Core#quick-start-shorty-200)
+and set `SHORTY_CORE_COMMIT` to `d8945c69f9a0f3283aefbf5a23a39e92377c3747`.
 This is the Core pin for this importer release.
 
 The importer generates a source bundle. To build the synthetic example, use a
