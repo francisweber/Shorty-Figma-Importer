@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shorty-figma-importer"
+version = "0.1.1"
+description = "Optional external Figma importer for Shorty"
+requires-python = ">=3.9"
+dependencies = []
+license = {file = "LICENSE"}
+readme = "README.md"
+classifiers = ["License :: OSI Approved :: MIT License"]
+
+[project.scripts]
+shorty-figma = "shorty_figma_importer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+shorty_figma_importer = ["*.mjs"]

@@ -1,0 +1,26 @@
+{
+  "format": "shorty-figma-project",
+  "version": 1,
+  "importer": {
+    "version": "0.1.1",
+    "gitRevision": null
+  },
+  "contracts": {
+    "output": 1,
+    "composition": 1,
+    "providerBindings": 1
+  },
+  "figma": {
+    "fileKey": "SyntheticDemo"
+  },
+  "mapping": {
+    "adapter": "model-v1",
+    "directory": "figma"
+  },
+  "compositions": {
+    "demo": {
+      "model": "figma/model.json",
+      "nodeId": "1:1"
+    }
+  }
+}

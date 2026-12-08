@@ -1,0 +1,15 @@
+{
+  "source": {
+    "fileKey": "SyntheticDemo",
+    "pageId": "0:1",
+    "nodeId": "1:1",
+    "versionId": null
+  },
+  "synthetic": true,
+  "nodes": [
+    {
+      "id": "1:1",
+      "type": "FRAME"
+    }
+  ]
+}

@@ -1,0 +1,136 @@
+{
+  "format": "shorty-composition",
+  "version": 1,
+  "adapter": "synthetic-demo",
+  "page": {
+    "id": "demo",
+    "layout": "layouts/base.tpl"
+  },
+  "pageData": {
+    "title": "Synthetic demo"
+  },
+  "responsive": {
+    "status": "unavailable"
+  },
+  "evidence": [
+    {
+      "id": "snapshot:source",
+      "kind": "snapshot",
+      "path": "figma/source.json",
+      "sha256": "f86201e772c9d5bd729793dbdb59bd198999768bf08c0e7fad86789f5ede75fa",
+      "figma": {
+        "fileKey": "SyntheticDemo",
+        "pageId": "0:1",
+        "revision": {
+          "status": "unavailable",
+          "id": null
+        }
+      }
+    },
+    {
+      "id": "mapping:demo",
+      "kind": "mapping",
+      "path": "figma/mapping.json",
+      "sha256": "d4758a6f38893b9e712977745822843c0e2d903f21bd94dda4c5c0125b312d42",
+      "version": "1"
+    }
+  ],
+  "mappings": [
+    "mapping:demo"
+  ],
+  "resources": [
+    {
+      "path": "layouts/base.tpl",
+      "source": "layouts/base.tpl",
+      "sha256": "9b4392074abbdb44e1439564ecbbd028535778b1e1999ed4441cf35d5c8195da",
+      "state": "generated",
+      "origins": [
+        {
+          "snapshot": "snapshot:source",
+          "nodes": [
+            "1:1"
+          ]
+        }
+      ],
+      "requires": []
+    },
+    {
+      "path": "components/demo-text/demo-text.tpl",
+      "source": "components/demo-text/demo-text.tpl",
+      "sha256": "203e61c8ddedce2f6a4b99c0b2c804cdd2f1d050e495dd339bcd4413bd29bd6a",
+      "state": "generated",
+      "origins": [
+        {
+          "snapshot": "snapshot:source",
+          "nodes": [
+            "1:1"
+          ]
+        }
+      ],
+      "requires": []
+    },
+    {
+      "path": "components/demo-text/demo-text.scss",
+      "source": "components/demo-text/demo-text.scss",
+      "sha256": "dacde91fd0fc672f3bd5427b1e2dda657840d2e21b62ca9f17e791ae288f18c0",
+      "state": "generated",
+      "origins": [
+        {
+          "snapshot": "snapshot:source",
+          "nodes": [
+            "1:1"
+          ]
+        }
+      ],
+      "requires": []
+    },
+    {
+      "path": "components/demo-text/demo-text.json",
+      "source": "components/demo-text/demo-text.json",
+      "sha256": "a9f02e1fb604e041c81a77256205872c15346195c57dd162f5ec0d126cc8a09c",
+      "state": "generated",
+      "origins": [
+        {
+          "snapshot": "snapshot:source",
+          "nodes": [
+            "1:1"
+          ]
+        }
+      ],
+      "requires": []
+    }
+  ],
+  "styles": {
+    "values": "assets/styles/demo-values.scss",
+    "layout": "assets/styles/demo-layout.scss"
+  },
+  "instances": {
+    "greeting": {
+      "component": "demo-text",
+      "assets": [],
+      "data": {
+        "text": "Hello from an original synthetic example."
+      }
+    }
+  },
+  "root": {
+    "key": "greeting",
+    "kind": "component",
+    "component": "demo-text",
+    "instance": "greeting",
+    "geometry": {
+      "x": 0,
+      "y": 0,
+      "width": 320,
+      "height": 40
+    },
+    "origins": [
+      {
+        "snapshot": "snapshot:source",
+        "nodes": [
+          "1:1"
+        ]
+      }
+    ]
+  }
+}
