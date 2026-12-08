@@ -31,6 +31,16 @@ check. No architecture, algorithms, features or dependencies were added.
   and email pattern scan of the candidate found no matches before this report;
   the final deliverable is checked again after documentation completion.
 
+## Run the public test suite
+
+From the importer checkout:
+
+```sh
+PYTHONPATH=src python3 -B -m unittest discover -s tests -v
+```
+
+The suite uses synthetic inputs and Python's standard library.
+
 ## Remaining limits
 
 Only the synthetic regression set ships; the private fixture-heavy 604-test suite
@@ -43,7 +53,7 @@ inputs. No automatic URL capture or automatic general responsive inference.
 Python packaging build tools are not locked; fresh installation can download
 setuptools. Runtime outputs are deterministic for the tested fixed inputs, not
 claimed bit-identical wheel archives across build-tool versions. General diagnostics
-still include German text. HTML preview requires a separate Core installation. The public Git installation remains to be verified after publication.
+still include German text. HTML preview requires a separate Core installation. The published HTTPS workflow was verified with the Core pin documented in the importer README.
 
 README, LICENSE, RIGHTS.md, WORKFLOW.md, source-inventory.json, tools/create_demo.py,
 the synthetic inputs and tests are the intended public source. Test environments,

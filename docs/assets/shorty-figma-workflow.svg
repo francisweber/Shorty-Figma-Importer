@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="584" height="310" viewBox="0 0 584 310" role="img" aria-labelledby="title description">
+  <title id="title">Shorty Figma Importer workflow</title>
+  <desc id="description">Design preparation, source bundle generation, developer review, and the Shorty Core build.</desc>
+  <path fill="#fff" d="M0 0h584v310H0z"/>
+  <g fill="none" stroke="#000" stroke-width="2">
+    <path d="M292 70v19m0 54v19m0 54v19"/>
+  </g>
+  <path fill="#000" d="m287 83 5 7 5-7zm0 73 5 7 5-7zm0 73 5 7 5-7z"/>
+  <g fill="#fff" stroke="#000" stroke-width="2">
+    <rect x="79" y="16" width="426" height="54"/>
+    <rect x="79" y="89" width="426" height="54"/>
+  </g>
+  <rect x="79" y="162" width="426" height="54" fill="#fff" stroke="#d71920" stroke-width="2"/>
+  <rect x="79" y="235" width="426" height="59" fill="#000"/>
+  <g fill="#000" font-family="Arial, Helvetica, sans-serif" text-anchor="middle">
+    <g font-size="21" font-weight="700">
+      <text x="292" y="40">Developer + AI agent</text>
+      <text x="292" y="113">Shorty Figma Importer</text>
+      <text x="292" y="186">Developer review</text>
+    </g>
+    <g font-size="17">
+      <text x="292" y="61">Prepare a Figma capture and mappings</text>
+      <text x="292" y="134">Generate and verify a source bundle</text>
+      <text x="292" y="207">Review the bundle and integrate it into the project</text>
+    </g>
+    <g fill="#fff">
+      <text x="292" y="262" font-size="24" font-weight="700">Shorty Core</text>
+      <text x="292" y="284" font-size="17">Validate the project and build HTML</text>
+    </g>
+  </g>
+</svg>
