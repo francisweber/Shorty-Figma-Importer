@@ -1,9 +1,13 @@
-# Public-candidate review — 2026-12-07
+# Historical 0.1.1 public-candidate review — 2026-12-07
+
+This record and the accompanying source inventory describe the earlier release.
+The historical installation pin was `d8945c69f9a0f3283aefbf5a23a39e92377c3747`.
+For current installations see the [README](../README.md).
 
 ## Recommendation
 
 Suitable for a separate public MIT source release as an agent-assisted importer
-with a separately installed Core build runtime. The synthetic bundle can be generated without Core. See the README for the intended public repositories and the Core pin.
+with a separately installed Core build runtime. The synthetic bundle can be generated without Core. Repository and pin references below refer to that review date.
 
 A separate allowlisted copy was simpler and safer than rewriting the private
 history. All runtime code is unchanged; only packaging metadata, documentation,

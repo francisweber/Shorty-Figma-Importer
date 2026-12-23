@@ -2,12 +2,12 @@
 
 | Included material | Basis / scope |
 | --- | --- |
-| Runtime source and checkout launcher | Owner-authorized MIT grant; byte-identical to the accepted private software snapshot. See source-inventory.json for hashes. No old Git history. |
+| Runtime source and checkout launcher | Owner-authorized MIT grant, including the 0.1.2 binding corrections. No old Git history. |
 | One retained mapping-preparation test file | Own software, MIT; constructs its data in temporary directories, without captured assets. |
-| New bundle/security/conflict tests | Original MIT code with synthetic text, geometry and mapping inputs. |
+| Binding, bundle, security and conflict tests | Original MIT code with synthetic text, geometry and mapping inputs. |
 | New PNG/SVG tests | Original MIT code constructs a 1px PNG and elementary path in memory. No third-party artwork. |
 | Synthetic demo, generator and documentation | Newly authored MIT content. SyntheticDemo and numeric IDs are fictional contract fixtures, not a real Figma source. System font only in the demo; no font files. |
-| Package metadata | Explicit MIT license file and metadata, English README; original runtime version retained. |
+| Package metadata | Explicit MIT license file and metadata, English README. |
 
 Excluded entirely: old captures, reference projects, visual screenshots, third-party
 logos, photographs, avatars, map images, fonts, original fixture/baseline outputs,
@@ -24,7 +24,6 @@ an external browser/Node; native HTML validation/build requires a separate Short
 The source distribution excludes prior Git history, runtime installations,
 generated bundles and virtual environments.
 
-The local source-inventory.json is a new software-integrity record, not a copy
-of internal audit data. The private snapshot's hash is an identifier only, not
+The historical source-inventory.json records the 0.1.1 baseline only. The private snapshot's hash is an identifier only, not
 a dependency on its history or access. Original code rights are licensed under
 the project owner's explicit MIT instruction for this publication candidate.

@@ -53,7 +53,8 @@ def schema_value(model, project, instance, path, value):
     for step in path:
         schema = schema['items'] if type(step) is int else schema['properties'][step]
     # Deliberately bounded leaf validation; full schema validation remains Shorty's job.
-    if set(schema) - {'type', 'enum', 'pattern', 'minimum', 'maximum', 'minLength', 'maxLength', 'description', 'title'}:
+    # default is an annotation only. Never fill a missing target or replace invalid input.
+    if set(schema) - {'type', 'enum', 'pattern', 'minimum', 'maximum', 'minLength', 'maxLength', 'description', 'title', 'default'}:
         raise ValueError('Unsupported bound leaf schema')
     kinds = {'string': lambda x:isinstance(x, str), 'integer':lambda x:type(x) is int,
              'number':lambda x:type(x) in (int, float), 'boolean':lambda x:type(x) is bool}

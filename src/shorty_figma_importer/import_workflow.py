@@ -31,6 +31,29 @@ def identity(binding):
     return ('media',binding.get('instance'))
 
 
+def missing_required_text(project, model, binding):
+    """Only classify missing, direct text fields. None means explicit review."""
+    if binding['kind'] != 'text':
+        return False
+    instance = model['instances'][binding['instance']]
+    if len(binding['field']) != 1:
+        return None
+    field = binding['field'][0]
+    if field in instance['data']:
+        return False  # A refresh is not needed to supply this field.
+    component = instance['component']
+    meta = next(r for r in model['resources'] if r['path'] == f'components/{component}/{component}.json')
+    raw = read_file(project, meta['source'])
+    if digest(raw) != meta['sha256']:
+        raise ValueError('Component metadata checksum differs')
+    schema = parse_json(raw)['dataSchema']
+    # The leaf check cannot evaluate conditions or references on its parent.
+    if set(schema) - {'$schema', '$id', 'type', 'title', 'description', 'default',
+                      'properties', 'additionalProperties', 'required'}:
+        return None
+    return field in schema.get('required', [])
+
+
 def binding_plan(project, config, proposals):
     """Retarget facts only to an existing, unique, empty, compatible leaf/owner.
 
@@ -47,7 +70,7 @@ def binding_plan(project, config, proposals):
                 if binding.get('confirmed') is False:
                     proof=next(p for p in contract['sources'] if p['id']==binding['snapshot'])
                     planned.append({'composition':name,'binding':deepcopy(binding),'snapshot':proof,
-                                    'automaticEligible':False,'required':True,'proposal':None})
+                                    'automaticEligible':False,'required':missing_required_text(project,model,binding),'proposal':None})
             parents={c['key']:n for n in nodes.values() for c in n.get('children',[])}
             for proposal in proposals['proposals']:
                 if proposal['kind']!='text' or proposal['state']!='derivable':continue
@@ -75,14 +98,9 @@ def binding_plan(project, config, proposals):
                     if identity(binding) in protected:continue
                     binding['id']='workflow-'+digest(json_bytes([name,identity(binding),snapshot['sha256'],source_id]))[:20]
                     binding['expected']={'present':False};binding['confirmed']=False
-                    required=False
-                    if binding['kind']=='text':
-                        meta=next(r for r in model['resources'] if r['path']==f'components/{component}/{component}.json')
-                        raw_meta=read_file(project,meta['source'])
-                        if digest(raw_meta)!=meta['sha256']:raise ValueError('Component metadata checksum differs')
-                        required=binding['field'][0] in parse_json(raw_meta)['dataSchema'].get('required',[])
+                    required=missing_required_text(project,model,binding)
                     planned.append({'composition':name,'binding':binding,'snapshot':snapshot,'proposal':proposal['id'],
-                                    'automaticEligible':binding['kind']=='text' and required,'required':required})
+                                    'automaticEligible':required is True,'required':required})
                     protected.add(identity(binding))
             protect_confirmed(proposals,model,contract)
         except ERRORS as exc:
@@ -311,11 +329,28 @@ def run_workflow(root,output,*,capture=None,contracts=None,supplements=None,auto
         (candidate/'shorty.figma.json').write_bytes(json_bytes(config.data))
         write_new(destination,'decisions.json',json_bytes(spec));write_new(destination,'decision-bases.json',json_bytes(bases))
         report['decisionFile']='candidate/'+pending_path
-        required_ids={p['binding']['id'] for p in remaining if p['required']}
-        pending_compositions={p['composition'] for p in remaining if p['required']}
-        report['questions']=[{'priority':'required' if d['id'] in required_ids else 'optional','id':d['id'],'question':d.get('question','Confirm explicit mapping binding '+d['id'])} for d in spec['decisions']]
         _,preflight=run_section_preflight(candidate,destination/'preflight')
         report['preflight']=preflight;report['diagnostics'].extend(preflight['diagnostics'])
+        # Area requirements affect review priority, never eligibility for auto-confirm.
+        required_bindings = set()
+        if not preflight['summary']['globalBlocked']:
+            plan = parse_json(read_file(candidate, config.data['sectionPreflight']))
+            required_bindings = {(a['composition'], bid) for a in plan['areas'] for bid in a['requiredBindings']}
+        pending_compositions = set()
+        required_ids = set()
+        review_ids = set()
+        for item in remaining:
+            bid = item['binding']['id']
+            if item['required'] is None:
+                review_ids.add(bid)
+            if item['required'] is not False or (item['composition'], bid) in required_bindings:
+                required_ids.add(bid)
+                pending_compositions.add(item['composition'])
+        for decision in spec['decisions']:
+            bid = decision['id']
+            prompt = 'Review component schema before binding ' if bid in review_ids else 'Confirm explicit mapping binding '
+            report['questions'].append({'priority':'required' if bid in required_ids else 'optional',
+                                        'id':bid, 'question':decision.get('question', prompt + bid)})
         full_allowed=(not preflight['summary']['globalBlocked'] and preflight['status']!='failed' and not pending_compositions)
         if full_allowed and 'import'in config.data and not failures:
             try:
@@ -361,8 +396,6 @@ def run_workflow(root,output,*,capture=None,contracts=None,supplements=None,auto
                 report['preview']={'status':'partial-validated','pages':successful};report['build']={'status':'passed-for-listed-areas'}
         if report['status']=='blocked' and not preflight['summary']['globalBlocked']:
             if not failures and (pending_compositions or 'import' not in config.data):report['status']='open-decisions'
-        if report['status'] in ('blocked','open-decisions'):
-            for q in report['questions']:q['priority']='required'
     except ERRORS as exc:
         diagnostic('workflow.blocked',exc)
         report['status']='blocked'

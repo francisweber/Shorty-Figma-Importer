@@ -2,7 +2,7 @@
 
 ## Overview
 
-Shorty Figma Importer turns prepared Figma captures and reviewed mappings into reusable Shorty components and page compositions. A developer works with an AI agent to interpret the design and decide how it maps to the project. The importer generates editable source files, and [Shorty Core](https://github.com/francisweber/Shorty-Core) validates and builds the website.
+Shorty Figma Importer 0.1.2 turns prepared Figma captures and reviewed mappings into reusable Shorty components and page compositions. A developer works with an AI agent to interpret the design and decide how it maps to the project. The importer generates editable source files, and [Shorty Core](https://github.com/francisweber/Shorty-Core) validates and builds the website.
 
 ## Key Features
 
@@ -14,7 +14,7 @@ Shorty Figma Importer turns prepared Figma captures and reviewed mappings into r
 
 ![A developer and AI agent prepare the Figma capture and mappings. The Importer generates and verifies a source bundle, the developer reviews and integrates it, and Shorty Core validates the project and builds HTML.](docs/assets/shorty-figma-workflow.svg)
 
-The developer decides which components, variants, and assets represent the design and reviews the rendered result. The importer starts from prepared local files.
+The developer decides which components, variants, and assets represent the design and reviews the rendered result. The importer starts from prepared local files. A Figma URL alone is insufficient. See the [production steps and binding limits](docs/WORKFLOW.md).
 
 ## Quick Start
 
@@ -36,13 +36,15 @@ printf '%s\n' "$RUN_PARENT/bundle"
 
 Open `payload/pages/demo/demo.tpl` inside the bundle to see the generated page template. The bundle also includes component source, example data, and an `import-manifest.json`.
 
-To render the example as HTML, follow [Build the synthetic example with Shorty Core](docs/WORKFLOW.md#build-the-synthetic-example-with-shorty-core). Use Core commit `d8945c69f9a0f3283aefbf5a23a39e92377c3747`.
+To render the example as HTML, follow [Build the synthetic example with Shorty Core](docs/WORKFLOW.md#build-the-synthetic-example-with-shorty-core). Use the public Shorty Core 2.1.0 installation commit `a3749d58821ec74871874a7ce1436e56e9e65e0e`.
+
+For projects pinned to 0.1.1, keep the matching importer until you have reviewed the upgrade in a copy. Explicitly update the importer version and any Git revision pin there. Compare regenerated bundles and outstanding decisions before integration. No data contract versions change.
 
 ## Documentation
 
 - [Production workflow and HTML build guide](docs/WORKFLOW.md)
 - [Rights and distribution](docs/RIGHTS.md)
-- [Release review and tests](docs/RELEASE_REVIEW.md)
+- [Historical 0.1.1 review and test instructions](docs/RELEASE_REVIEW.md)
 
 ## Related Projects
 
