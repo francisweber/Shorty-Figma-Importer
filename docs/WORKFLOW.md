@@ -71,12 +71,12 @@ Quick Start uses direct import of a prepared model and needs no mapping library.
 ## Build the synthetic example with Shorty Core
 
 Complete the [Quick Start](../README.md#quick-start) first. Use the same shell
-and keep `RUN_PARENT`. You need Git, Node.js 24+, npm 10.2.0+ and Docker Engine.
+and keep `RUN_PARENT` and `DEMO`. You need Git, Node.js 24+, npm 10.2.0+ and Docker Engine.
 The following commands use a new disposable site and replace only its starter
 layout with the reviewed demo layout. Use the actual canonical URL for real sites.
 
 ```sh
-export SHORTY_CORE_COMMIT=a3749d58821ec74871874a7ce1436e56e9e65e0e
+export SHORTY_CORE_COMMIT=cf8ce51e8b3c9bf7b135e9b4502effd531ccb7e5
 git clone --no-checkout https://github.com/francisweber/Shorty-Core.git "$RUN_PARENT/core"
 git -C "$RUN_PARENT/core" checkout --detach "$SHORTY_CORE_COMMIT"
 mkdir "$RUN_PARENT/site"
@@ -87,8 +87,8 @@ npm ci
 npm exec -- shorty image build
 cp -R "$RUN_PARENT/bundle/payload/." .
 npm exec -- shorty validate
-npm exec -- shorty build
-npm exec -- shorty build --component-css
+npm exec -- shorty build --format json > "$RUN_PARENT/build.json"
+npm exec -- shorty build --component-css --format json > "$RUN_PARENT/component-build.json"
 ```
 
 Check the greeting in `dist/demo.html`, the shared stylesheet and the extra
@@ -103,3 +103,102 @@ setuptools. The checkout launcher is `bin/shorty-figma`. To regenerate the
 synthetic inputs in a disposable checkout, run `python3 tools/create_demo.py`.
 The separate native preview path requires explicit paths to Node.js with AJV
 and Sass and to PHP with the Twig autoloader. The example uses Docker.
+
+## Preview and production boundaries
+
+To try project import after the two builds above, stay in the disposable site.
+Copy the synthetic inputs and add an import profile to the **copy**.
+
+```sh
+cp -R "$DEMO/figma" .
+cp "$DEMO/shorty.figma.json" .
+node -e 'let c=require("./shorty.figma.json");c.import={compositions:["demo"],outputDirectory:"previews",preview:{runtime:"docker"}};require("fs").writeFileSync("shorty.figma.json",JSON.stringify(c,null,2)+"\n")'
+shorty-figma import --output "$RUN_PARENT/preview"
+```
+
+Open `preview/index.html` locally for the list of selected pages. The adjacent
+`import-report.json`, `validation.json`, logs, bundles and `project/` copy are
+review material. Only `preview/project/dist/` (or Core's configured output)
+contains deployable files. Never host the whole run directory. The overview
+links to files, so use HTTP review to check actual routes and asset resolution.
+For a configured `workflow`, follow `workflow-report.json` to `preview/index.html`
+or the separate `partial/<composition>/index.html` entries. Check the report for
+excluded areas even when the command succeeds.
+
+Core owns routing. The importer validates the build v1 JSON envelope, exit
+status, diagnostics, deployment path, page inventory, filenames, public paths,
+asset bases and component lists. A failed or malformed result stops verification.
+The two build commands above exercise the same contract. Component CSS export
+is a Core option. The importer uses the regular JSON build. Newly initialized
+Core 2.2.0 sites keep their own `index.html` and `404.html`. Existing project
+routes are preserved and conflicting explicit routes require review. Use standard
+`pages` and `data` directories and a safe single-directory output name.
+
+## HTTP and visual review
+
+Browser checks require Chrome on the host and Node.js on PATH, including for
+Docker builds. Set `SHORTY_CHROME` to the browser executable if Chrome is
+outside the default macOS location. Without a frontend review contract the
+demo requires no browser. To exercise HTTP review on the disposable example
+after the previous step, add this synthetic fragment policy and use a new run:
+
+```sh
+python - <<'PY'
+from pathlib import Path
+import hashlib, json
+mapping = Path("figma/mapping.json")
+policy = {
+    "format": "shorty-frontend-quality", "version": 1, "pageId": "demo",
+    "mapping": {"path": str(mapping), "sha256": hashlib.sha256(mapping.read_bytes()).hexdigest()},
+    "page": {"type": "fragment", "mode": "static-reference", "referenceViewport": 1440,
+             "viewports": [390, 768, 1200, 1440], "requiredLandmarks": ["main"]},
+    "interactions": [], "semantics": []
+}
+target = Path("figma/comparison/frontend/demo.json")
+target.parent.mkdir(parents=True, exist_ok=True)
+with target.open("x") as stream:
+    json.dump(policy, stream, indent=2)
+PY
+shorty-figma import --output "$RUN_PARENT/browser-preview"
+```
+
+The temporary read-only HTTP server binds to 127.0.0.1 on an assigned port
+and serves only Core output under the deployment path. It rejects unsafe paths
+and symlinks. The browser check restricts requests to the review origin and
+local data/blob resources. Use trusted project inputs. It cannot verify live
+external services. Review route statuses, error documents, missing assets,
+browser errors and layout findings in `validation.json` under `frontend`.
+The static review flags scripts without a supported interaction contract.
+
+- Technical results and screenshot stability are separate. A missing resource,
+  exception or incomplete browser run cannot be cleared by a good screenshot.
+- Each viewport gets up to four attempts for two consecutive identical PNGs.
+  Inspect `frontend-captures/` alongside the per-viewport screenshot status
+  (`stable`, `unstable`, `failed`), attempts and saved flag. A stable pair can
+  miss later changes. Motion or heavy parallel load can prevent a match.
+- For `visualReviewRequired`, review the live state and any saved frame manually.
+  Missing or unstable evidence cannot qualify a page for a baseline. A passing
+  technical check alone cannot create a baseline proposal. Resolve the cause and
+  obtain valid evidence before approval. Even `baselineEligible` does not grant
+  design approval or overwrite permission.
+
+## Upgrade from 0.1.2
+
+1. Preserve the existing environment, sources, approval evidence and lockfiles.
+   Work in a separate project copy with a fresh 0.2.0 installation.
+2. In `shorty.figma.json` explicitly change `importer.version` to `0.2.0`.
+   If `importer.gitRevision` is set, update it to the full reviewed importer
+   commit and run from that exact Git checkout. An installed wheel alone cannot
+   attest a source revision. Mismatches and unavailable revisions are rejected.
+3. For new routing use the public 2.2.0 installation pin above. Follow Core's
+   installation process separately. No version, route or data migration runs
+   automatically. Keep the existing contract versions.
+4. Regenerate into a new directory. Compare payloads, manifests, mapping
+   decisions, validation, links and browser evidence before integration. Update
+   any scripts that previously expected an importer overview in production.
+
+The previous public Core 2.1.0 pin
+`a3749d58821ec74871874a7ce1436e56e9e65e0e` supports only the classic verified
+`<pageId>.html` workflow. Explicit home, error or custom public paths cannot be
+verified there. The importer only selects legacy mode for recognized historical
+commits. A failed modern build never triggers a legacy retry.

@@ -8,6 +8,7 @@ import re
 from math import isfinite
 import subprocess
 from .approve import validate_project
+from .build_result import page_file
 from .normalize import load_snapshot
 from .output_contract import (read_file,parse_json,json_bytes,digest,checked,validate_evidence,file_set,read_bundle)
 from .project_import import import_project,render_composition,write_new
@@ -79,7 +80,9 @@ def prepare_review(config,composition):
 def build_checks(validation,project):
     steps=validation.get('steps',[])
     if not isinstance(steps,list):steps=[]
-    expected=[['component:validate',p.name] for p in sorted((project/'components').iterdir()) if p.is_dir()]+[['validate'],['build']]
+    build = ['build', '--format', 'json'] if validation.get('build', {}).get('schemaVersion') == 1 else ['build']
+    expected = [['component:validate',p.name] for p in sorted((project/'components').iterdir()) if p.is_dir()]
+    expected.extend([['validate'], build])
     results=[]
     for command in expected:
         matches=[s for s in steps if s.get('command')==command]
@@ -142,18 +145,29 @@ def create_report(config,prepared,validation,destination,pipeline_failed=False):
     views=[]
     for width in prepared['viewports']:
         matches=[v for v in raw if v.get('width')==width]
-        views.append(evaluate_viewport(matches[0],prepared) if verified and len(matches)==1 else {'width':width,'status':'not-checked','checks':{'browserEvidence':outcome('not-checked','Missing unique verified viewport')}})
+        measured=len(matches)==1 and matches[0].get('status','verified' if verified else 'not-checked')=='verified'
+        views.append(evaluate_viewport(matches[0],prepared) if measured else {'width':width,'status':'not-checked','checks':{'browserEvidence':outcome('not-checked','Missing unique verified viewport')}})
+        if len(matches)==1 and 'screenshot' in matches[0]:
+            views[-1]['screenshot']=matches[0]['screenshot']
     flowing=[e['nodeId'] for e in prepared['texts'] if e['resize']=='HEIGHT'];observed={}
     for v in views:
         for t in v.get('textMetrics',[]):
             if t['nodeId'] in flowing:observed.setdefault(t['nodeId'],[]).append(t)
     wrap=any(any(t.get('lineCount',0)>1 for t in ts) and len({t.get('box',{}).get('height') for t in ts})>1 for ts in observed.values())
     checks={'buildAndValidation':build_checks(validation,project),
-            'browser':outcome('passed' if verified and all(v['status']=='passed' for v in views) else aggregate([outcome(v['status']) for v in views])),
+            'browser':outcome(aggregate([outcome(v['status']) for v in views]+([] if verified else [outcome('not-checked')]))),
             'observedTextReflow':outcome('passed' if wrap else 'not-checked','Observed wrapping and height changes' if wrap else 'No demonstrated text reflow'),
             'existingFrontendReview':outcome('passed' if page.get('passed') is True else 'failed' if page.get('errors') else 'not-checked')}
     manifest_path='bundles/'+prepared['composition']+'/import-manifest.json'
-    checks['outputEvidence']=outcome('passed' if (destination/manifest_path).is_file() and (project/'dist'/(prepared['model']['page']['id']+'.html')).is_file() else 'not-checked','Manifest and built scope HTML required')
+    data = validation.get('build', {}).get('data')
+    evidence = False
+    if data:
+        try:
+            read_file(project, page_file(data, prepared['model']['page']['id']))
+            evidence = (destination/manifest_path).is_file()
+        except (ValueError, OSError):
+            pass
+    checks['outputEvidence']=outcome('passed' if evidence else 'not-checked','Manifest and built scope HTML required')
     if validation.get('candidateIntegrity'):
         checks['candidateIntegrity']=validation['candidateIntegrity']
     if pipeline_failed and validation.get('passed') is True:checks['pipeline']=outcome('failed','Preview pipeline did not complete')
@@ -165,7 +179,7 @@ def create_report(config,prepared,validation,destination,pipeline_failed=False):
     for c in prepared['captures'].values():info.extend(c.unavailable)
     model=prepared['model'];tree=model['frontend']['containerProjection']['sizingTree']
     artifacts={}
-    for folder in ('bundles','project/dist','frontend-captures'):
+    for folder in ['bundles','frontend-captures'] + (['project/' + data['output']] if data else []):
         if not (destination/folder).exists():continue
         for path in sorted(file_set(destination/folder)):
             artifacts[folder+'/'+path]=digest(read_file(destination,folder+'/'+path))
@@ -177,7 +191,7 @@ def create_report(config,prepared,validation,destination,pipeline_failed=False):
                   'decisions':model['preflight'],'manifestSha256':digest(read_file(destination,'bundles/'+prepared['composition']+'/import-manifest.json')) if (destination/'bundles'/prepared['composition']/'import-manifest.json').exists() else None},
         'activeRules':model['frontend']['containerProjection']['reflow'],'viewports':views,
         'technical':outcome(aggregate(checks.values()),checks=checks),
-        'visual':outcome('decision-required' if issues else 'not-checked','No automated Figma pixel comparison implemented',knownIssues=issues),
+        'visual':outcome('decision-required' if issues or frontend.get('visualReviewRequired') else 'not-checked','No automated Figma pixel comparison implemented',knownIssues=issues),
         'decisions':outcome('decision-required' if open_decisions else 'passed','Only stored unresolved/proposed decisions in this scope are listed',open=open_decisions),
         'figmaInformation':{'unappliedMetadata':tree.get('unappliedMetadata',[]),'unavailable':sorted(set(info)),'unsupported':prepared['unsupported']+prepared['manifest']['composition']['unsupported']},
         'runtime':{k:validation[k] for k in ('runtime','node','php','twig','libraries','shortyCommit') if k in validation},

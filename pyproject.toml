@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shorty-figma-importer"
-version = "0.1.2"
+version = "0.2.0"
 description = "Optional external Figma importer for Shorty"
 requires-python = ">=3.9"
 dependencies = []

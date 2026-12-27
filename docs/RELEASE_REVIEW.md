@@ -1,3 +1,50 @@
+# Release review for 0.2.0
+
+## Reproduce the checks
+
+Use a clean source checkout and Python 3.9 or later. For the complete suite
+put Node.js 24+ on PATH, allow loopback connections and provide local Chrome.
+Set `SHORTY_CHROME` to its executable outside the default macOS installation.
+Docker and a Core installation are only needed for the separate HTML walkthrough.
+
+```sh
+PYTHONPATH=src python3 -B -m unittest discover -s tests -v
+OUT="$(mktemp -d)"
+python3 -m venv "$OUT/env"
+"$OUT/env/bin/python" -m pip wheel --no-deps --wheel-dir "$OUT" .
+"$OUT/env/bin/python" -m pip install --no-index --no-deps "$OUT"/*.whl
+cp -R tests examples "$OUT/"
+(cd "$OUT" && env/bin/python -I -B -m unittest discover -s tests -v)
+```
+
+Build from a disposable checkout to keep packaging artifacts out of the sources.
+For an offline functional check use the [Quick Start](../README.md#quick-start)
+after installation. For real Core validation follow the [build and HTTP review
+steps](WORKFLOW.md#build-the-synthetic-example-with-shorty-core).
+
+## Scope
+
+- 36 existing synthetic tests plus 10 build-result tests, 17 HTTP/browser tests
+  and 6 workflow, lock, preflight and approval tests. The suite uses temporary
+  projects. It does not redistribute design captures, recorded browsers,
+  historical integration fixtures or reference-project baselines.
+- Check the wheel for all Python modules, the browser module, CLI entry point,
+  MIT license and version. Check nine generated files and the manifest against
+  a second run and 0.1.2. The importer pin changes in the input only.
+- Exercise public Core 2.2.0 with both JSON builds, real home and error pages,
+  a nested route under a deployment prefix, full and partial review outputs.
+  Compare the complete production tree across review steps. Check 2.1.0 only
+  for classic output and rejection of unverifiable routing.
+- Review motion separately from navigation, missing assets and script errors.
+  Watch for timing-sensitive PNG differences under parallel load. No screenshot
+  or test run constitutes automatic approval.
+
+See [rights and inventory](RIGHTS.md) for the current file set. The remainder
+of this document records the earlier review verbatim. Its commands, counts
+and dependency statements apply only to that earlier version.
+
+---
+
 # Historical 0.1.1 public-candidate review — 2026-12-07
 
 This record and the accompanying source inventory describe the earlier release.

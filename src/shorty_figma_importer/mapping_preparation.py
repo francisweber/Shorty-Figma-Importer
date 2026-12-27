@@ -307,6 +307,8 @@ def mapping_summary(result):
         if p['requiredDecision'] and not p.get('existingDecision') and not p.get('existingLayoutDecision'):
             groups.setdefault(p['requiredDecision'],[]).extend(p['nodes'])
     lines += ['Bundled decisions:'] + [question+' ('+str(len(set(nodes)))+' source nodes)' for question,nodes in sorted(groups.items())]
+    if result.get('preview', {}).get('path'):
+        lines.append('Preview file: ' + result['preview']['path'])
     if 'preflight' in result:lines.append('Existing input preflight: '+result['preflight']['status'])
     return '\n'.join(lines)+'\n'
 
@@ -343,9 +345,9 @@ def run_mapping_preparation(root,capture,library,output,*,with_confirmed=False,s
         result['preflight']=preflight
         result['diagnostics'].extend(preflight['diagnostics'])
         if preflight['status'] in ('passed','decision-required') and 'import' in config.data:
-            from .project_import import import_project
+            from .project_import import import_project, preview_path
             preview=import_project(load_project(root),output=destination/'preview')
-            result['preview']={'status':'validated' if preflight['status']=='passed' else 'validated-with-open-decisions','path':'preview/project/dist/index.html','approval':False}
+            result['preview']={'status':'validated' if preflight['status']=='passed' else 'validated-with-open-decisions','path':preview_path(preview,destination),'approval':False}
         else:
             result['preview']={'status':'not-checked','reason':'Confirmed inputs/preflight or configured import profile required'}
     for record in result['inputs']:

@@ -5,9 +5,14 @@ import json
 import os
 import re
 import subprocess
-from urllib.parse import urlsplit, unquote
+import signal
+from tempfile import TemporaryDirectory
+from .frontend_http import check_routes, preview, public_path, local_name
+from .regenerate import local_bytes
+from urllib.parse import urlsplit, urljoin
 from .frontend_contract import contract_check
 from .output_contract import read_file
+from .build_result import page_file
 
 VOID = {'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
 
@@ -39,15 +44,20 @@ class Document(HTMLParser):
         for node in self.stack: node['text'] += text
 
 
-def review_html(project, policy, html=None):
+def review_html(project, policy, html=None, *, production=None):
     """Pure deterministic structure/function review. Not a full HTML/WCAG validator."""
     contract_check(policy)
     from .frontend_contract import confirmed_target
     for item in policy["interactions"]:
         if item["status"] == "confirmed": confirmed_target(project, item)
     page = policy['pageId']
-    relative = f'dist/{page}.html'
-    if html is None: html = read_file(project, relative).decode()
+    output = production["output"] if production else "dist"
+    if production:
+        route = next((p for p in production["pages"] if p["pageId"]==page), None)
+        if not route: raise ValueError(f"No verified production file for page {page}")
+    if html is None:
+        relative = page_file(production, page)
+        html = read_file(project, relative).decode()
     doc = Document(html); errors=[]; warnings=[]; limitations=[]
     def add(collection, code, detail): collection.append({'code':code, 'detail':detail})
     for error in doc.errors: add(errors,'html-structure',error)
@@ -130,34 +140,55 @@ def review_html(project, policy, html=None):
             if len(links)!=1: add(errors,'confirmed-link-rendering',key)
             if item['target'].startswith('#') and item['target'][1:] not in ids: add(errors,'missing-link-fragment',key)
     assets={}; checked=set()
-    def asset(value, base='dist'):
-        if not value: add(errors,'empty-asset-reference',base);return
-        url=urlsplit(value)
+    mount = production.get('deploymentPath', '/') if production else '/'
+    document_url = public_path(production, route) if production else '/'
+    base = next((n['attrs']['href'] for n in doc.nodes if n['tag']=='base' and n['attrs'].get('href')), '')
+    document_url = urljoin(document_url, base)
+
+    def css(text, source):
+        text = re.sub(r'/\*.*?\*/', '', text, flags=re.S)
+        for match in re.finditer(r'''(?:url\(\s*|@import\s+(?!url\())(?:"([^"]+)"|'([^']+)'|([^'"\s)]+))''', text, re.I):
+            value = next(x for x in match.groups() if x)
+            asset(value, source)
+
+    def asset(value, source=document_url):
+        if not value: add(errors,'empty-asset-reference',source);return
+        value = value.strip()
+        if value.startswith('#') or urlsplit(value).scheme in ('data','blob'): return
+        if not value or '\\' in value:
+            add(errors,'unsafe-asset',value);return
+        url = urlsplit(urljoin(source, value))
         if url.scheme or url.netloc:
             add(warnings,'external-asset',value);return
-        path=Path(base)/unquote(url.path)
-        # Normalize CSS ../ references, then enforce confinement via the safe reader.
-        pieces=[]
-        for part in path.parts:
-            if part=='..':
-                if not pieces: add(errors,'unsafe-asset',value);return
-                pieces.pop()
-            elif part not in ('','.'):pieces.append(part)
-        name='/'.join(pieces)
-        if not name.startswith('dist/'): add(errors,'unsafe-asset',value);return
-        try: raw=read_file(project,name)
-        except (OSError,ValueError): add(errors,'missing-asset',value);return
-        assets[name.removeprefix('dist/')]={'bytes':len(raw)}
-        if name.endswith('.css') and name not in checked:
+        try:
+            name = local_name(url.path, mount)
+            raw = local_bytes(project/output, name)
+        except ValueError: add(errors,'unsafe-asset',value);return
+        except OSError: add(errors,'missing-asset',value);return
+        assets[name]={'bytes':len(raw)}
+        if name.lower().endswith('.css') and name not in checked:
             checked.add(name)
-            for match in re.finditer(r'url\(\s*[\"\']?([^\)\"\']+)',raw.decode()): asset(match[1].strip(),str(Path(name).parent))
+            css(raw.decode(), url.path)
+
     for node in doc.nodes:
-        attrs=node['attrs']
-        if node['tag']=='img':
-            if 'alt' not in attrs:add(errors,'missing-alt',attrs.get('src',''))
-            asset(attrs.get('src'))
-        if node['tag']=='link' and attrs.get('rel')=='stylesheet': asset(attrs.get('href'))
-        if node['tag']=='script' and 'src' in attrs: asset(attrs['src'])
+        attrs=node['attrs']; tag=node['tag']
+        if tag=='img' and 'alt' not in attrs:add(errors,'missing-alt',attrs.get('src',''))
+        if tag=='img' and not attrs.get('srcset') and 'src' not in attrs: asset(None)
+        if tag in ('img','script','source','audio','video','track','embed','iframe') and 'src' in attrs:
+            asset(attrs['src'])
+        if tag=='link' and set((attrs.get('rel') or '').lower().split()) & {
+                'stylesheet','preload','modulepreload','icon','apple-touch-icon','manifest'} and 'href' in attrs:
+            asset(attrs['href'])
+        if tag=='link' and 'stylesheet' in (attrs.get('rel') or '').lower().split() and 'href' not in attrs:
+            asset(None)
+        if tag in ('image','use'): asset(attrs.get('href') or attrs.get('xlink:href'))
+        if tag=='video' and 'poster' in attrs: asset(attrs['poster'])
+        if tag=='object' and 'data' in attrs: asset(attrs['data'])
+        for key in ('srcset','imagesrcset'):
+            for match in re.finditer(r'(?:^|,)\s*(data:\S+|[^\s,]+)(?:\s+[^,]*)?',attrs.get(key) or ''):
+                asset(match[1])
+        if tag=='style': css(node['text'], document_url)
+        if attrs.get('style'): css(attrs['style'], document_url)
     return {'format':'shorty-frontend-review','version':1,'pageId':page,'mapping':policy['mapping'],
             'errors':errors,'warnings':warnings,'limitations':limitations,
             'headings':[{'tag':n['tag'],'text':n['text'].strip()} for n in headings],
@@ -165,27 +196,104 @@ def review_html(project, policy, html=None):
             'assets':dict(sorted(assets.items()))}
 
 
-def review_project(project, node, timeout=60):
-    reports=[]
+def run_browser(command, timeout):
+    # The temporary journal survives a hard timeout only until we read it here.
+    with TemporaryDirectory(prefix='shorty-probe-') as tmp:
+        progress = Path(tmp)/'completed.jsonl'
+        args = [*command, str(progress)] if len(command)==8 else command
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              start_new_session=True, env={**os.environ, 'TMPDIR':tmp}) as process:
+            try:
+                stdout, _ = process.communicate(timeout=timeout)
+            except BaseException as error:
+                if process.poll() is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                process.communicate()
+                if not isinstance(error, subprocess.TimeoutExpired):
+                    raise
+                reason = 'TimeoutExpired'
+            else:
+                if not process.returncode:
+                    return json.loads(stdout)
+                reason = f'Browser process exited with status {process.returncode}'
+            completed = []
+            if progress.is_file():
+                for line in progress.read_bytes().splitlines(keepends=True):
+                    if line.endswith(b'\n'):
+                        completed.append(json.loads(line))
+            for width in json.loads(command[3])[len(completed):]:
+                completed.append({'width':width,'status':'not-checked','error':reason})
+            return {'status':'not-verified','error':reason,'viewports':completed,'probes':[]}
+
+
+def review_project(project, node, timeout=60, *, production):
     directory=project/'figma/comparison/frontend'
     if not directory.exists(): return None
+    try:
+        with preview(project, production) as site:
+            checks = check_routes(site)
+            result = review_pages(project, node, timeout, production, directory, site, checks)
+            result['http'] = checks
+            return result
+    except (OSError, ValueError) as error:
+        return {'passed':False,'pages':[],'errors':[{'code':'http-not-verified','detail':type(error).__name__}]}
+
+
+def review_pages(project, node, timeout, production, directory, site, checks):
+    reports=[]
+    home = next((path for path,p in site.routes.items() if p.get('urlPath')=='./'), '')
+    probes = [{'path':c['path'],'expected':c['expected']} for c in checks
+              if site.error and c['pageId']==site.error['pageId']]
     for path in sorted(directory.glob('*.json')):
         try:
             policy=json.loads(read_file(project,path.relative_to(project).as_posix()))
-            report=review_html(project,policy)
+            report=review_html(project,policy,production=production)
+            page=next(p for p in production['pages'] if p['pageId']==policy['pageId'])
+            route=public_path(production,page)
+            report['production']={'path':route,'filename':page['filename'],'assetBase':page.get('assetBase')}
+            for check in checks:
+                if check['expected']!=check['actual'] or not check['bodyMatches']:
+                    report['errors'].append({'code':'http-route','detail':check['path']})
         except (OSError, ValueError, KeyError, TypeError) as error:
             reports.append({'pageId':path.stem,'passed':False,'status':'failed',
                             'errors':[{'code':'invalid-contract','detail':str(error)}],
                             'warnings':[], 'limitations':[]})
             continue
         command=[str(node),str(Path(__file__).with_name('frontend_browser.mjs')),
-                 str(project/'dist'/(policy['pageId']+'.html')),json.dumps(policy['page']['viewports']),
-                 str(project.parent/'frontend-captures'),policy['pageId']]
+                 site.origin+route,json.dumps(policy['page']['viewports']),
+                 str(project.parent/'frontend-captures'),policy['pageId'],json.dumps(probes),home]
         try:
-            completed=subprocess.run(command,capture_output=True,text=True,timeout=timeout,check=True)
-            browser=json.loads(completed.stdout)
+            browser=run_browser(command, timeout)
             report['browser']=browser
+            samples=[v['http'] for v in browser['viewports'] if 'http' in v]
+            if ([v['width'] for v in browser['viewports']]!=policy['page']['viewports']
+                    or any(s['path']!=route or s['expected']!=200 for s in samples)
+                    or len(samples)!=len(browser['viewports'])
+                    or any(v.get('status')=='not-checked' for v in browser['viewports'])
+                    or [(s['path'],s['expected']) for s in browser['probes']]!=[(p['path'],p['expected']) for p in probes]):
+                browser['status']='not-verified'
+            if browser['status']!='verified':
+                report['limitations'].append({'code':'browser-not-verified','detail':browser.get('error','Incomplete browser evidence')})
+            for sample in browser['probes']:
+                if (sample['actual']!=sample['expected'] or sample['errors'] or sample['failures'] or sample['blocked']):
+                    report['errors'].append({'code':'browser-resource-or-runtime','detail':sample['path']})
+                if not sample['noindex']:
+                    report['errors'].append({'code':'missing-noindex','detail':sample['path']})
+                if sample['homeLinks']!=browser['probes'][0]['homeLinks']:
+                    report['errors'].append({'code':'error-home-link','detail':sample['path']})
+            if len(browser['probes'])==len(probes):
+                probes=[]
             for viewport in browser['viewports']:
+                sample=viewport.get('http')
+                unchecked=viewport.get('status')=='not-checked'
+                if sample and (sample['errors'] or sample['failures'] or sample['blocked']
+                               or (sample['actual']!=200 and not (unchecked and sample['actual'] is None))):
+                    report['errors'].append({'code':'browser-resource-or-runtime','detail':route,'width':viewport['width']})
+                if unchecked and 'scrollWidth' not in viewport:
+                    continue
                 multi=policy.get('containerProjection',{}).get('layoutScopes')
                 if multi:
                     active={scope['id'] for scope in multi}
@@ -217,8 +325,9 @@ def review_project(project, node, timeout=60):
                                 report['errors'].append({'code':'layout-not-verified','detail':field})
                             elif (any(x['effectiveOverflow'] for x in viewport[field]) if field=='outliers' else viewport[field]):
                                 report['errors'].append({'code':'projected-layout-'+field,'detail':str(viewport['width'])+' px', 'findings':viewport[field]})
-        except (OSError,ValueError,subprocess.SubprocessError) as error:
-            report['browser']={'status':'not-verified'}
+        except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
+            report['browser']={'status':'not-verified','viewports':[
+                {'width':width,'status':'not-checked','error':type(error).__name__} for width in policy['page']['viewports']]}
             report['limitations'].append({'code':'browser-not-verified','detail':type(error).__name__})
         complete=report['browser'].get('status')=='verified'
         report['passed']=not report['errors'] and complete
@@ -226,10 +335,15 @@ def review_project(project, node, timeout=60):
             report['scopesPassed']=report['passed']
             legacy_failures=[f for f in report['limitations'] if f['code'].startswith('legacy-layout-') or f['code']=='mixed-page-horizontal-overflow']
             report['legacyLayoutStatus']='failed' if legacy_failures else 'passed'
-            report['baselineEligible']=report['passed'] and not legacy_failures
-            report['passed']=report['baselineEligible']  # W/X must not accept a known-broken full page.
+            report['passed']=report['passed'] and not legacy_failures  # Known-broken full page.
+        views=report['browser']['viewports']
+        stable=bool(views) and all(v.get('screenshot',{}).get('status')=='stable' and v['screenshot'].get('saved') is True for v in views)
+        report['baselineEligible']=report['passed'] and stable
+        if any(v.get('screenshot',{}).get('status') in ('unstable','failed') for v in views):
+            report['limitations'].append({'code':'visual-review-required','detail':'Check per-viewport screenshot evidence manually'})
         report['status']='failed' if report['errors'] else 'not-verified' if not complete else 'passed-with-limitations' if report['limitations'] or report['warnings'] else 'passed'
         if report.get('scopesPassed') and report.get('legacyLayoutStatus')=='failed':
             report['status']='scopes-passed-full-page-blocked'
         reports.append(report)
-    return {'passed':bool(reports) and all(r['passed'] for r in reports),'pages':reports}
+    return {'passed':bool(reports) and all(r['passed'] for r in reports),'pages':reports,
+            'visualReviewRequired':any(item['code']=='visual-review-required' for r in reports for item in r['limitations'])}

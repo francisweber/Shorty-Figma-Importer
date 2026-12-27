@@ -12,7 +12,8 @@ from .mapping_preparation import analyze, protect_confirmed, mapping_summary
 from .materialize import index, materialize
 from .output_contract import (digest, json_bytes, parse_json, read_file)
 from .preflight import DEFAULT_POLICY, decision_basis, load_preflight, validate_decisions
-from .project_import import import_project, source_inventory, write_new
+from .build_result import project_ignore
+from .project_import import import_project, preview_path, source_inventory, write_new
 from .section_preflight import ERRORS, Review, run_section_preflight
 
 
@@ -217,6 +218,10 @@ def workflow_summary(report):
              'Bindings applied: ' + str(len(report.get('applied', []))),
              'Coverage: ' + report.get('coverage', {}).get('status', 'unavailable'),
              'Preview: ' + report.get('preview', {}).get('status', 'not-checked')]
+    preview = report.get('preview', {})
+    for entry in [preview, *preview.get('pages', [])]:
+        if entry.get('path'):
+            lines.append('Preview file: ' + entry['path'])
     diagnostics = report.get('diagnostics', [])
     groups = {}
     for item in diagnostics:
@@ -274,10 +279,7 @@ def run_workflow(root,output,*,capture=None,contracts=None,supplements=None,auto
         write_new(destination,'binding-draft.json',json_bytes(proposals['bindingDraft']))
         write_new(destination,'composition-preparation.json',json_bytes(proposals['compositionFragments']))
         candidate=destination/'candidate'
-        def ignore(directory,entries):
-            relative=Path(directory).relative_to(root)
-            return [e for e in entries if e=='__pycache__' or relative/e==excluded or (relative==Path('.') and e in ('.git','dist'))]
-        shutil.copytree(root,candidate,symlinks=True,ignore=ignore)
+        shutil.copytree(root,candidate,symlinks=True,ignore=project_ignore(root,excluded))
         if source_inventory(candidate,excluded)!=original:raise ValueError('Inputs changed while copying workflow candidate')
         if raw_config is None:
             report['sourceScope']={'capture':capture}
@@ -357,10 +359,15 @@ def run_workflow(root,output,*,capture=None,contracts=None,supplements=None,auto
                 preview=import_project(load_project(candidate),output=destination/'preview',validate=validate)
                 manifest_report=parse_json((preview/'import-report.json').read_bytes())
                 validation=parse_json((preview/'validation.json').read_bytes())
-                report['preview']={'status':'validated','path':'preview/project/dist/index.html'}
+                report['preview']={'status':'validated','path':preview_path(preview,destination)}
                 report['build']={'status':'passed','runtime':validation.get('runtime'),'evidence':'preview/validation.json'}
-                report['visual']={'status':'browser-checked' if validation.get('frontend',{}).get('pages') and all(p.get('browser',{}).get('status')=='verified' for p in validation['frontend']['pages']) else 'not-checked',
-                                  'designApproval':False,'evidence':'preview/validation.json'}
+                frontend=validation.get('frontend',{})
+                pages=frontend.get('pages',[])
+                checked=pages and all(p.get('browser',{}).get('status')=='verified' for p in pages)
+                visual='browser-checked' if checked else 'not-checked'
+                if frontend.get('visualReviewRequired'):
+                    visual='decision-required'
+                report['visual']={'status':visual,'designApproval':False,'evidence':'preview/validation.json'}
                 covers_root=False
                 for name in manifest_report['compositions']:
                     model=parse_json(read_file(candidate,config.data['compositions'][name]['model']))
@@ -371,7 +378,17 @@ def run_workflow(root,output,*,capture=None,contracts=None,supplements=None,auto
                 report['coverage']={'status':'partial' if partial else 'complete','selectedCaptureRootCovered':covers_root}
                 report['status']='partial' if partial else 'complete'
             except ERRORS as exc:
-                diagnostic('build.failed',exc);report['build']={'status':'failed'}
+                diagnostic('build.failed',exc)
+                report['build']={'status':'failed'}
+                evidence = 'preview/validation.json'
+                if (destination/evidence).is_file():
+                    validation = parse_json(read_file(destination, evidence))
+                    report['build']['evidence'] = evidence
+                    if validation.get('frontend',{}).get('visualReviewRequired'):
+                        report['visual']={'status':'decision-required','designApproval':False,'evidence':evidence}
+                    if validation.get('routing') == 'not-verified':
+                        report['build']['status'] = 'built-routing-unverified'
+                    report['build']['diagnostics'] = validation.get('build', {}).get('diagnostics', [])
         elif not preflight['summary']['globalBlocked'] and 'import'in config.data and not failures:
             # Existing independent compositions only; never stitch guessed page fragments.
             successful=[];partial_root=destination/'partial';partial_root.mkdir()
@@ -389,7 +406,10 @@ def run_workflow(root,output,*,capture=None,contracts=None,supplements=None,auto
                     data['import']['compositions']=[name];data['import']['baselines']={}
                     (partial_input/'shorty.figma.json').write_bytes(json_bytes(data))
                     output=import_project(load_project(partial_input),composition=name,output=partial_root/name,validate=validate)
-                    successful.append({'composition':name,'path':'partial/'+name+'/project/dist/index.html'})
+                    validation=parse_json(read_file(output,'validation.json'))
+                    if validation.get('frontend',{}).get('visualReviewRequired'):
+                        report['visual']={'status':'decision-required','designApproval':False}
+                    successful.append({'composition':name,'path':preview_path(output,destination)})
                 except ERRORS as exc:diagnostic('partial.area-failed',exc,area=name)
             if successful:
                 report['status']='partial';report['coverage']={'status':'partial','blockedAreas':sorted(set(pending_compositions)|{a['id'] for a in preflight['areas'] if a['status']=='failed'})}

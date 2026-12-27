@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 import sys
 from . import __version__
+from .project_import import preview_path
 from .config import git_revision, load_project
 from .output_contract import read_bundle, stage_bundle
 
@@ -84,12 +85,12 @@ def main(argv=None):
             destination=run_preflight(config,options.composition,options.output)
             print((destination/'preflight-summary.txt').read_text(),end='')
             print(f"Bericht: {destination / 'preflight-report.json'}")
-            print(f"Vorschau: {destination / 'project/dist/index.html'}")
+            print(f"Vorschau: {preview_path(destination)}")
             return
         from .project_import import import_project, render_composition
         if "import" in config.data:
             destination = import_project(config, options.composition, options.output)
-            print(f"Vorschau: {destination / 'project/dist/index.html'}")
+            print(f"Vorschau: {preview_path(destination)}")
             print(f"Bericht: {destination / 'import-report.json'}")
             return
         if not options.composition or not options.output:

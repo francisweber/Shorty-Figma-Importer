@@ -10,8 +10,8 @@ from .output_contract import (
     digest, json_bytes, read_bundle, read_file, validate_manifest,
 )
 from . import comparison as legacy
+from .build_result import output_dir
 
-EXCLUDED = {".git", "dist", "__pycache__"}
 BLOCKED = {"conflict", "blocked"}
 MISSING = None
 
@@ -35,17 +35,18 @@ def local_bytes(root, relative):
             return stream.read()
 
 
-def inventory(directory):
+def inventory(directory, reserved=None):
     """Bind review to project sources and runtime bytes, preserving safe dependency links."""
     root = Path(directory)
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Local project must be a real directory")
+    excluded = {".git", output_dir(root), "__pycache__"}
     result = {}
     pending = [root]
     while pending:
         for path in sorted(pending.pop().iterdir()):
             relative = path.relative_to(root)
-            if relative.parts[0] in EXCLUDED or path.name == "__pycache__":
+            if relative == reserved or relative.parts[0] in excluded or path.name == "__pycache__":
                 continue
             mode = path.lstat().st_mode
             if stat.S_ISLNK(mode):

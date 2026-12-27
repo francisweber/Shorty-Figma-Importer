@@ -2,12 +2,14 @@
 from html import escape
 from pathlib import Path
 import shutil
-import stat
 
 from .approve import validate_project
 from .composition import render
 from .output_contract import digest, json_bytes, parse_json, parts, read_bundle, read_file, stage_bundle
-from .regenerate import inventory, local_bytes
+from .regenerate import inventory
+from .build_result import output_dir, page_file, project_ignore, settings
+
+OVERVIEW = "index.html"
 
 
 def render_composition(config, name, project):
@@ -31,10 +33,26 @@ def render_composition(config, name, project):
     if config.preflight is not None:
         from .preflight import bind_preflight
         model = bind_preflight(model, project, config.preflight['path'], config.data, name)
+    if "page" in model:
+        preserve_public_path(model, project)
     rendered = render(model, project)
     if materialization is not None:
         rendered[2]["materialization"] = materialization
     return model, rendered
+
+
+def preserve_public_path(model, project):
+    # Keep an explicit project route in the W payload, before computing hashes.
+    page_id = model["page"]["id"]
+    try:
+        existing = parse_json(read_file(project, f"data/pages/{page_id}/page.json"))
+    except FileNotFoundError:
+        existing = {}
+    if not isinstance(existing, dict):
+        raise ValueError(f"Invalid existing page data for {page_id}")
+    if "publicPath" in existing:
+        if model["pageData"].setdefault("publicPath", existing["publicPath"]) != existing["publicPath"]:
+            raise ValueError(f"Conflicting publicPath for existing page {page_id}")
 
 
 def check_profile(data):
@@ -70,33 +88,24 @@ def check_profile(data):
     if any(path == output or path.startswith(output + "/") for path in inputs):
         raise ValueError("Import output directory overlaps project inputs")
     runtime = profile.get("preview", {})
+    if runtime.get("runtime") == "docker":
+        return
     if runtime.get("runtime") != "native" or not runtime.get("node") or not runtime.get("dependencies"):
-        raise ValueError("Preview requires explicitly configured native node and dependencies")
+        raise ValueError("Preview requires docker or explicitly configured native node and dependencies")
 
 
 def source_inventory(root, excluded):
     """Same source/link policy as X, excluding the explicitly reserved preview subtree."""
-    result, pending = {}, [root]
-    while pending:
-        for path in sorted(pending.pop().iterdir()):
-            relative = path.relative_to(root)
-            if (relative.parts[0] in (".git", "dist", "__pycache__") or path.name == "__pycache__"
-                    or relative == excluded):
-                continue
-            mode = path.lstat().st_mode
-            if stat.S_ISLNK(mode):
-                target = path.readlink()
-                if (relative.parts[0] != "node_modules" or target.is_absolute()
-                        or not path.resolve().is_relative_to(root.resolve() / "node_modules")):
-                    raise ValueError(f"Unsupported local symlink: {relative}")
-                result[relative.as_posix()] = {"link": str(target)}
-            elif stat.S_ISDIR(mode):
-                pending.append(path)
-            elif stat.S_ISREG(mode):
-                result[relative.as_posix()] = {"sha256": digest(local_bytes(root, relative.as_posix()))}
-            else:
-                raise ValueError(f"Unsupported local file: {relative}")
-    return dict(sorted(result.items()))
+    return inventory(root, excluded)
+
+
+def preview_path(run, parent=None):
+    report = parse_json(read_file(run, "import-report.json"))
+    if report["preview"] != OVERVIEW:
+        raise ValueError("Unexpected preview path")
+    read_file(run, OVERVIEW)
+    path = run / OVERVIEW
+    return path.relative_to(parent).as_posix() if parent else path
 
 
 def output_root(config):
@@ -141,15 +150,15 @@ def write_new(root, path, content):
         stream.write(content)
 
 
-def preview_index(models, project):
+def preview_index(models, project, data):
     lines = ['<!doctype html>', '<html lang="de"><meta charset="utf-8">',
              '<title>Shorty Figma – Importvorschau</title>', '<h1>Unterstützte Figma-Kompositionen</h1>',
-             '<p>Isolierte Vorschau, keine Freigabe. Desktop-Referenz: 1728 px. Weitere Viewports sind nicht belegt.</p>', '<ul>']
+             '<p>Isolierte Vorschau, keine Freigabe.</p>', '<ul>']
     for name, model, report in models:
         page = model["page"]["id"]
-        if not (project / "dist" / (page + ".html")).is_file():
-            raise ValueError(f"Built preview page is missing: {page}.html")
-        lines.append(f'<li><a href="{escape(page)}.html">{escape(name)}: {escape(page)}</a>')
+        path = page_file(data, page)
+        read_file(project, path)
+        lines.append(f'<li><a href="project/{escape(path)}">{escape(name)}: {escape(page)}</a>')
         if report["unsupported"]:
             lines.append('<p>Unvollständige Vorschau – offene oder ausgeschlossene Bereiche:</p><ul>')
             for item in report["unsupported"]:
@@ -168,6 +177,11 @@ def import_project(config, composition=None, output=None, validate=validate_proj
     if any(name not in config.data["compositions"] for name in names):
         raise ValueError("Composition is not explicitly selected by the project configuration")
     excluded = Path(profile["outputDirectory"])
+    paths = settings(config.root).get("paths", {})
+    if any(paths.get(key, key) != key for key in ("pages", "data")):
+        raise ValueError("W page targets require standard pages and data directories")
+    if excluded.parts[0].casefold() == output_dir(config.root).casefold():
+        raise ValueError("Preview overlaps configured production output")
     original = source_inventory(config.root, excluded)
     # Check every selected capture and baseline before reserving an output directory.
     for name in names:
@@ -180,16 +194,12 @@ def import_project(config, composition=None, output=None, validate=validate_proj
             read_bundle(config.root / baseline, config.root)
     destination = reserve_run(config, output)
     project = destination / "project"
-    def ignore(directory, entries):
-        relative = Path(directory).relative_to(config.root)
-        return [entry for entry in entries if entry == "__pycache__" or
-                (relative == Path('.') and entry in (".git", "dist")) or relative / entry == excluded]
-    shutil.copytree(config.root, project, symlinks=True, ignore=ignore)
+    shutil.copytree(config.root, project, symlinks=True, ignore=project_ignore(config.root, excluded))
     if inventory(project) != original or source_inventory(config.root, excluded) != original:
         raise ValueError("Project inputs changed while creating the preview copy")
     runtime = profile["preview"]
     vendor = project / "node_modules/shorty-cli/vendor"
-    if not vendor.exists() and runtime.get("vendorDirectory"):
+    if runtime["runtime"] == "native" and not vendor.exists() and runtime.get("vendorDirectory"):
         source = Path(runtime["vendorDirectory"])
         if not (source / "composer/installed.json").is_file():
             raise ValueError("Configured native Twig vendor directory is incomplete")
@@ -212,22 +222,28 @@ def import_project(config, composition=None, output=None, validate=validate_proj
                 raise ValueError(f"Unsafe preview target: {path}")
             target.unlink()
         write_new(project, path, content)
-    validation = validate(project, "native", Path(runtime["node"]), Path(runtime["dependencies"]), 60)
+    native = runtime["runtime"] == "native"
+    validation = validate(project, runtime["runtime"], Path(runtime["node"]) if native else None,
+                          Path(runtime["dependencies"]) if native else None, 60)
+    if validation["passed"]:
+        try:
+            data = validation["build"]["data"]
+            overview = preview_index(models, project, data)
+        except (KeyError, OSError, TypeError, ValueError) as error:
+            validation.update(passed=False, error=str(error))
     write_new(destination, "validation.json", json_bytes(validation))
     if not validation["passed"]:
-        raise ValueError(f"Validierung oder Build fehlgeschlagen; siehe {destination / 'validation.log'}. Keine Freigabe.")
-    index = project / "dist/index.html"
-    if index.exists():
-        raise ValueError("Preview landing page would replace an existing index.html")
-    write_new(project, "dist/index.html", preview_index(models, project))
+        raise ValueError(f"Validierung oder Build fehlgeschlagen; siehe {destination / 'validation.log'}. Keine Freigabe. "
+                         + validation.get("error", ""))
     if source_inventory(config.root, excluded) != original:
         raise ValueError("Customer source files changed during preview generation")
+    write_new(destination, OVERVIEW, overview)
     report = {"status": "validated-preview-only", "approval": False,
               "compositions": names, "sourceTreeSha256": digest(json_bytes(original)),
               "bundles": {name: {"manifest": "bundles/" + name + "/import-manifest.json",
-                                  "coverage": model["page"]["coverage"], "unsupported": result["unsupported"],
+                                  "pageId": model["page"]["id"], "coverage": model["page"].get("coverage", "unavailable"), "unsupported": result["unsupported"],
                                   **({"materialization":result["materialization"]} if "materialization" in result else {})}
                           for name, model, result in models},
-              "preview": "project/dist/index.html", "validation": "validation.json"}
+              "preview": OVERVIEW, "output": "project/" + data["output"], "validation": "validation.json"}
     write_new(destination, "import-report.json", json_bytes(report))
     return destination

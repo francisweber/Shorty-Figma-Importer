@@ -6,6 +6,7 @@ import shutil
 import signal
 import subprocess
 
+from .build_result import LEGACY, legacy_data, output_dir, parse_build, project_ignore
 from .regenerate import (
     fresh_directory, inventory, load_state, plan, project_references,
     read_moves, shared_arguments,
@@ -46,6 +47,8 @@ def validate_project(project, runtime, node, dependencies, timeout):
                                                    text=True).strip()}
     elif runtime == "docker":
         command = [str(project / "node_modules/.bin/shorty")]
+        # Browser checks run on the host, like the Docker CLI launcher.
+        node = node or "node"
         env = os.environ.copy()
         metadata = {"runtime": "docker"}
     else:
@@ -66,26 +69,45 @@ def validate_project(project, runtime, node, dependencies, timeout):
         installed = parse_json(installed_bytes)
         metadata["twig"] = next(entry["version"] for entry in installed["packages"] if entry["name"] == "twig/twig")
     components = sorted(path.name for path in (project / "components").iterdir() if path.is_dir())
-    commands = [("component:validate", name) for name in components] + [("validate",), ("build",)]
+    output_dir(project)
+    legacy = metadata["shortyCommit"] in LEGACY
+    build = ("build",) if legacy else ("build", "--format", "json")
+    commands = [("component:validate", name) for name in components] + [("validate",), build]
     metadata["steps"] = []
     with (project.parent / "validation.log").open("x") as stream:
         for arguments in commands:
             stream.write("\n$ shorty " + " ".join(arguments) + "\n")
             stream.flush()
-            with subprocess.Popen([*command, *arguments], cwd=project, env=env, stdout=stream,
-                                  stderr=subprocess.STDOUT, start_new_session=True) as process:
+            capture = arguments == build and not legacy
+            with subprocess.Popen([*command, *arguments], cwd=project, env=env,
+                                  stdout=subprocess.PIPE if capture else stream,
+                                  stderr=stream, start_new_session=True) as process:
                 try:
-                    result = process.wait(timeout=timeout)
+                    raw, _ = process.communicate(timeout=timeout)
+                    result = process.returncode
                 except subprocess.TimeoutExpired:
                     os.killpg(process.pid, signal.SIGKILL)
-                    process.wait()
+                    process.communicate()
                     result = "timeout"
             metadata["steps"].append({"command": list(arguments), "result": result})
+            if arguments == build and result != "timeout":
+                try:
+                    if capture:
+                        stream.write(raw.decode(errors="replace") + "\n")
+                        data = parse_build(project, raw, result, metadata)
+                    elif result == 0:
+                        data = legacy_data(project)
+                        metadata["build"] = {"legacy": True, "data": data}
+                except (ValueError, OSError) as exc:
+                    metadata.update(passed=False, error=str(exc))
+                    if legacy:
+                        metadata.update(routing="not-verified", build={"legacy": True, "data": None})
+                    return metadata
             if result != 0:
                 metadata["passed"] = False
                 return metadata
     from .frontend import review_project
-    frontend = review_project(project, node, timeout)
+    frontend = review_project(project, node, timeout, production=data)
     if frontend is not None:
         metadata["frontend"] = frontend
         metadata["passed"] = frontend["passed"]
@@ -175,7 +197,7 @@ def approve(basis, basis_project, incoming, incoming_project, local, directory, 
     destination = fresh_directory(output, (basis, basis_project, incoming, incoming_project, local, directory))
     original = inventory(local)
     project = destination / "project"
-    shutil.copytree(local, project, symlinks=True, ignore=shutil.ignore_patterns(*(".git", "dist", "__pycache__")))
+    shutil.copytree(local, project, symlinks=True, ignore=project_ignore(local))
     if inventory(project) != original:
         raise ValueError("Project changed while making the isolated copy")
     checked_review(basis, basis_project, incoming, incoming_project, project, directory, report_sha256, moves)
@@ -221,7 +243,11 @@ def approve(basis, basis_project, incoming, incoming_project, local, directory, 
     with (destination / "validation.json").open("xb") as stream:
         stream.write(json_bytes(validation))
     if not validation["passed"]:
-        raise ValueError("Validation or build failed; no baseline proposal created")
+        raise ValueError("Validation or build failed; no baseline proposal created. " + validation.get("error", ""))
+    if "frontend" in validation:
+        pages = validation["frontend"].get("pages", [])
+        if not pages or not all(page.get("baselineEligible") is True for page in pages):
+            raise ValueError("Manual visual review required; no baseline proposal created. See validation.json")
     checked_review(basis, basis_project, incoming, incoming_project, local, directory, report_sha256, moves)
     if inventory(local) != original or inventory(project) != expected_tree:
         raise ValueError("Inputs or validated project source changed during approval")
