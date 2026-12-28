@@ -1,5 +1,9 @@
 # Shorty Figma Importer
 
+**From Figma designs to responsive websites.**
+
+![From a Figma design to a responsive website for desktop and mobile, using Shorty Figma Importer and Shorty Core.](docs/assets/shorty-figma-overview.svg)
+
 ## Overview
 
 Shorty Figma Importer 0.2.0 turns prepared Figma captures and reviewed mappings into reusable Shorty components and page compositions. A developer works with an AI agent to interpret the design and decide how it maps to the project. The importer generates editable source files, and [Shorty Core](https://github.com/francisweber/Shorty-Core) validates and builds the website.
