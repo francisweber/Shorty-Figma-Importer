@@ -2,7 +2,7 @@
 
 **From Figma designs to responsive websites.**
 
-![From a Figma design to a responsive website for desktop and mobile, using Shorty Figma Importer and Shorty Core.](docs/assets/shorty-figma-overview.svg)
+![Shorty Figma Importer takes the nordost design from Figma to editable sources for a responsive Shorty Core website.](docs/assets/shorty-figma-overview.svg)
 
 ## Overview
 
